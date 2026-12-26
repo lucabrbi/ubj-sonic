@@ -1,0 +1,1152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- No network access of any kind: the page cannot send audio anywhere. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>UBJ Sonic: near-ultrasonic beacon detector</title>
+<meta name="description" content="See the near-ultrasonic sound around you, live, from 15 to 24 kHz. Audio stays on your device.">
+<meta property="og:title" content="UBJ Sonic">
+<meta property="og:description" content="See the near-ultrasonic sound around you, live, from 15 to 24 kHz. Audio stays on your device.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://lucabrbi.github.io/ubj-sonic/">
+<meta property="og:image" content="https://lucabrbi.github.io/ubj-sonic/screenshots/social.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23142433'/%3E%3Cpath d='M2 11h3V5h3v4h3V3h3' fill='none' stroke='%23fff' stroke-width='1.6'/%3E%3C/svg%3E">
+<style>
+:root {
+  color-scheme: light;
+  --paper: #dcdfdf; --ink: #14141a; --soft: #4b4e57; --rule: #a9adb0; --alarm: #a3200f;
+  --heat: linear-gradient(0deg, #f7a13b, #f0643f 30%, #c04a8c 52%, #5b3fc4 76%, #2f86d6);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.45 "Helvetica Neue", Helvetica, Arial, sans-serif; font-variant-numeric: tabular-nums; }
+.wrap { max-width: 1360px; margin: 0 auto; padding-inline: 32px; }
+header { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 16px 36px; align-items: start; padding-block: 24px 12px; }
+h1 { margin: 0; font-size: 30px; line-height: 1; font-weight: 700; letter-spacing: -.035em; }
+header p { margin: 8px 0 0; max-width: 58ch; font-size: 14px; color: var(--soft); }
+h2 { margin: 0 0 10px; font-size: 17px; line-height: 1.2; font-weight: 700; letter-spacing: -.01em; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; }
+button, select { font: inherit; font-size: 14px; color: var(--ink); background: transparent; border: 1px solid var(--ink); border-radius: 0; min-height: 44px; padding: 8px 16px; max-width: 100%; }
+button { cursor: pointer; font-weight: 600; }
+button:hover:not(:disabled) { background: #c9cdce; }
+button.main { background: var(--ink); color: #fff; }
+button.main:hover:not(:disabled) { background: #3a2d86; }
+button.live { background: var(--alarm); border-color: var(--alarm); color: #fff; }
+button.live:hover:not(:disabled) { background: #7c1609; }
+button:disabled { opacity: .45; cursor: default; }
+:focus-visible { outline: 3px solid #4a35c0; outline-offset: 2px; }
+
+/* Input and output as two moons: a sliver when off, full when on. */
+.moons { display: flex; gap: 18px; }
+.moon { width: 62px; font-size: 12px; line-height: 1.25; text-align: center; color: var(--soft); }
+.moon svg { display: block; width: 44px; height: 44px; margin: 0 auto 6px; }
+.moon .shade { transition: transform .9s cubic-bezier(.2,.8,.2,1); transform: translateX(-9px); }
+.moon.on .shade { transform: translateX(-110px); }
+.moon.on { color: var(--ink); }
+
+.bar { display: flex; flex-wrap: wrap; gap: 4px 28px; align-items: baseline; justify-content: space-between; padding-block: 6px 4px; }
+#status { margin: 0; font-size: 21px; line-height: 1.25; font-weight: 700; letter-spacing: -.02em; }
+#status.hit { color: var(--alarm); }
+#rate { margin: 0; font-size: 13px; color: var(--soft); }
+.notes { margin: 0; padding: 0; list-style: none; color: var(--alarm); font-weight: 600; }
+.notes li { padding-block: 8px; border-top: 1px solid var(--alarm); }
+#poster { position: relative; height: clamp(600px, calc(100vh - 150px), 940px); }
+#poster canvas, #field canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.below { display: flex; flex-wrap: wrap; gap: 10px 24px; padding-block: 12px 28px; align-items: center; }
+.below label { display: flex; gap: 8px; align-items: center; min-width: 0; font-size: 14px; }
+.below select { min-width: 0; }
+
+#field { position: relative; height: clamp(290px, 50vw, 700px); background: #000; overflow: hidden; cursor: grab; touch-action: pan-y; }
+#field:active { cursor: grabbing; }
+#field #glow { filter: blur(14px); mix-blend-mode: screen; opacity: .75; pointer-events: none; }
+#field #axes { pointer-events: none; }
+.caption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 32px; margin: 10px 0 0; font-size: 14px; color: var(--soft); }
+.caption strong { color: var(--ink); }
+
+.cols { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 1fr); gap: 40px; padding-block: 44px; }
+.cols > section { border-top: 1px solid var(--ink); padding-top: 14px; }
+.cols p { margin: 0 0 14px; }
+.log-head { display: flex; justify-content: space-between; align-items: start; min-height: 44px; }
+#clear { min-height: 36px; padding: 4px 12px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th { text-align: left; font-weight: 400; color: var(--soft); font-size: 13px; }
+th, td { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+td.n { white-space: nowrap; }
+td:nth-child(2) { font-weight: 600; }
+td small { display: block; font-size: 13px; font-weight: 400; color: var(--soft); }
+td:nth-child(2)::before { content: ""; float: left; width: 16px; height: 8px; margin: 6px 8px 0 0; border-radius: 4px; background: var(--pill, #888); }
+td:nth-child(2) small { padding-left: 24px; }
+tr.now td, tr.now td small { color: var(--alarm); }
+#nolog { color: var(--soft); }
+#bars { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; height: 110px; margin: 18px 0 4px; align-items: end; border-bottom: 1px solid var(--ink); }
+#bars i { background: var(--heat) 0 100% / 100% 110px no-repeat; min-height: 2px; }
+#bars i.weak { opacity: .6; }
+#bars i.none { background: var(--rule); }
+.ends { display: flex; justify-content: space-between; font-size: 13px; color: var(--soft); }
+.cols #verdict { margin: 10px 0 0; }
+.cols .warn { color: var(--alarm); }
+.level { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; margin-bottom: 14px; }
+input[type=range] { width: 100%; min-height: 32px; accent-color: #4a35c0; }
+output { font-size: 13px; min-width: 8ch; text-align: right; }
+.cols #jamstate { margin: 12px 0 0; color: var(--soft); }
+footer { padding-block: 0 56px; }
+.limits { border-top: 1px solid var(--ink); padding-top: 14px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px 40px; }
+.limits h2 { grid-column: 1 / -1; margin: 0; }
+.limits p { margin: 0; font-size: 14px; color: var(--soft); max-width: 58ch; }
+.limits strong { color: var(--ink); }
+@media (max-width: 1000px) {
+  header { grid-template-columns: minmax(0, 1fr) auto; }
+  header .row { grid-row: 2; grid-column: 1 / -1; }
+  .cols { grid-template-columns: 1fr 1fr; }
+  .cols > section:first-child { grid-column: 1 / -1; }
+}
+@media (max-width: 640px) {
+  .wrap { padding-inline: 16px; }
+  .moons { gap: 6px; } .moon { width: 54px; } .moon svg { width: 34px; height: 34px; }
+  .cols, .limits { grid-template-columns: minmax(0, 1fr); }
+  #poster { height: 620px; }
+  #log thead { display: none; }
+  #log, #log tbody { display: block; }
+  #log tr { display: grid; grid-template-columns: 1fr auto; gap: 2px 16px; padding: 12px 0; border-bottom: 1px solid var(--rule); }
+  #log td { padding: 0; border: 0; }
+  #log td:nth-child(2) { grid-area: 1 / 1; }
+  #log td:nth-child(1) { grid-area: 1 / 2; }
+  #log td:nth-child(3) { grid-area: 2 / 1; white-space: normal; padding-left: 24px; }
+  #log td:nth-child(4) { grid-area: 2 / 2; text-align: right; }
+  #log td:nth-child(5) { grid-area: 3 / 2; text-align: right; }
+}
+@media (prefers-reduced-motion: reduce) { .moon .shade { transition: none; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <filter id="crust" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".07" numOctaves="4" seed="8"/><feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  2.6 0 0 0 -1.05"/><feComposite in2="SourceGraphic" operator="in"/></filter>
+  <radialGradient id="vio" cx=".6" cy=".35"><stop offset="0" stop-color="#9c8be0"/><stop offset=".6" stop-color="#4a3a94"/><stop offset="1" stop-color="#1d1748"/></radialGradient>
+  <radialGradient id="ora" cx=".6" cy=".35"><stop offset="0" stop-color="#ffc58a"/><stop offset=".6" stop-color="#ea7436"/><stop offset="1" stop-color="#8f3413"/></radialGradient>
+  <clipPath id="disc"><circle cx="50" cy="50" r="48"/></clipPath>
+</svg>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>UBJ Sonic</h1>
+      <p>See the near-ultrasonic sound around you, from 15 to 24&nbsp;kHz. Audio is analysed on this device and never recorded or sent.</p>
+    </div>
+    <div class="row">
+      <button id="listen" class="main">Start listening</button>
+      <button id="example">Replay example</button>
+    </div>
+    <div class="moons">
+      <div class="moon" id="moonin"><svg viewBox="0 0 100 100" aria-hidden="true"><g clip-path="url(#disc)"><circle cx="50" cy="50" r="48" fill="url(#vio)"/><circle cx="50" cy="50" r="48" filter="url(#crust)" opacity=".6"/><circle class="shade" cx="50" cy="50" r="49" fill="#14141a"/></g></svg><span>Mic off</span></div>
+      <div class="moon" id="moonout"><svg viewBox="0 0 100 100" aria-hidden="true"><g clip-path="url(#disc)"><circle cx="50" cy="50" r="48" fill="url(#ora)"/><circle cx="50" cy="50" r="48" filter="url(#crust)" opacity=".5"/><circle class="shade" cx="50" cy="50" r="49" fill="#14141a"/></g></svg><span>Speaker off</span></div>
+    </div>
+  </header>
+</div>
+
+<main class="wrap">
+  <div class="bar">
+    <p id="status" role="status">Not listening</p>
+    <p id="rate"></p>
+  </div>
+  <ul class="notes" id="notes" aria-live="polite"></ul>
+  <div id="poster"><canvas id="spec" role="img" aria-label="Live spectrum from 15 to 24 kilohertz, drawn as a skyline. The ground below it shows the last seconds of sound, newest at the top. Detections are also listed as text further down."></canvas></div>
+  <div class="below">
+    <label>Sensitivity
+      <select id="sens">
+        <option value="20">Low</option>
+        <option value="14" selected>Normal</option>
+        <option value="12">High</option>
+      </select>
+    </label>
+    <label id="micwrap" hidden>Microphone <select id="mic"></select></label>
+  </div>
+
+  <div id="fieldwrap">
+    <div id="field"><canvas id="gl" role="img" aria-label="The same sound as a three-dimensional field of bars: frequency, time and level."></canvas><canvas id="glow" aria-hidden="true"></canvas><canvas id="axes" aria-hidden="true"></canvas></div>
+    <p class="caption"><span><strong>The last 13 seconds.</strong> Each bar is 63&nbsp;Hz wide and a tenth of a second long. Its height is the level above the background.</span><span>Drag to turn</span></p>
+  </div>
+
+  <div class="cols">
+    <section>
+      <div class="log-head"><h2>Detected signals</h2><button id="clear" hidden>Clear</button></div>
+      <p id="nolog">Nothing yet. Sustained signals above 17.5&nbsp;kHz are listed here.</p>
+      <div class="scroll">
+        <table id="log" hidden>
+          <thead><tr><th>Time</th><th>Pattern</th><th>Frequency</th><th>Above noise</th><th>Length</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+    <section>
+      <h2>Test this device</h2>
+      <p>Plays a six-second sweep from 17 to 22&nbsp;kHz and shows which part of it your speaker and microphone can carry. Some people and pets will hear it.</p>
+      <button id="test">Play test sweep</button>
+      <div id="result" hidden>
+        <div id="bars" role="img"></div>
+        <div class="ends"><span>17 kHz</span><span id="topend">22 kHz</span></div>
+        <p id="verdict"></p>
+      </div>
+    </section>
+    <section>
+      <h2>Masking noise</h2>
+      <p>Plays noise from 18 to 20.5&nbsp;kHz. It may disrupt a nearby beacon when this device is closer to the listening phone than the beacon is. It does not block tracking.</p>
+      <p class="warn">Children, teenagers and pets may hear this and find it unpleasant. It can also break ultrasonic payments, tickets and device pairing. Keep it low, and away from ears.</p>
+      <div class="level">
+        <label for="vol">Level</label>
+        <input id="vol" type="range" min="-40" max="-14" step="1" value="-26">
+        <output id="volout" for="vol"></output>
+      </div>
+      <button id="jam" aria-pressed="false">Start noise</button>
+      <p id="jamstate">Stops by itself after 10 minutes. Bluetooth audio usually removes this band, so use the built-in speaker.</p>
+    </section>
+  </div>
+</main>
+
+<footer class="wrap">
+  <div class="limits">
+    <h2>What a result means</h2>
+    <p><strong>A detection is not proof of tracking.</strong> Ticketing, payments and stadium apps use the same band. So do motion sensors, power supplies and some monitors, which usually show up as one steady tone.</p>
+    <p><strong>Silence is not proof of safety.</strong> The page only sees what this microphone picks up, and many roll off steeply above 18&nbsp;kHz. Run the device test first.</p>
+    <p><strong>Patterns are descriptions, not decodes.</strong> The page reports the shape of a signal. It cannot say who sent it or what it carries.</p>
+  </div>
+</footer>
+
+<script id="dsp">
+/* Pure signal code, no DOM. Tested on its own by tests/dsp.test.mjs. */
+const F_LO = 15000, F_HI = 24000;   // displayed range
+const WATCH_LO = 17500;             // detections are only reported above this
+const FFT_SIZE = 8192, TICK_MS = 50;
+const SUB_HZ = 250;                 // width of a background sub-band
+const DB_MIN = -140;
+
+function median(values) {
+  const a = Float64Array.from(values).sort(), m = a.length >> 1;
+  return a.length ? (a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2) : NaN;
+}
+
+/* In-place radix-2 inverse-style transform (unnormalised). */
+function fft(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const half = len >> 1, ang = 2 * Math.PI / len;
+    const c = new Float64Array(half), s = new Float64Array(half);
+    for (let k = 0; k < half; k++) { c[k] = Math.cos(ang * k); s[k] = Math.sin(ang * k); }
+    for (let i = 0; i < n; i += len) for (let k = 0; k < half; k++) {
+      const a = i + k, b = a + half;
+      const xr = re[b] * c[k] - im[b] * s[k], xi = re[b] * s[k] + im[b] * c[k];
+      re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi;
+    }
+  }
+}
+
+/* Noise confined exactly to [lo, hi] with RMS 1. It repeats seamlessly, so looping it never clicks. */
+function bandNoise(n, sampleRate, lo, hi) {
+  const re = new Float64Array(n), im = new Float64Array(n);
+  const top = Math.min(hi, sampleRate / 2 - 100);
+  let count = 0;
+  for (let k = Math.ceil(lo * n / sampleRate); k <= top * n / sampleRate; k++) {
+    const p = Math.random() * 2 * Math.PI;
+    re[k] = Math.cos(p); im[k] = Math.sin(p); count++;
+  }
+  const out = new Float32Array(n);
+  if (!count) return out;
+  fft(re, im);
+  const g = Math.sqrt(2 / count);
+  for (let i = 0; i < n; i++) out[i] = re[i] * g;
+  return out;
+}
+
+/* The simulated recording: a quiet room with a monitor whine, a 5-tone FSK beacon, then a spread-spectrum block. */
+function exampleSignal(sampleRate) {
+  const n = Math.round(sampleRate * 13), out = new Float32Array(n);
+  const room = [[13000, 24000, .00006], [13000, 21500, .00009], [13000, 19000, .00012], [13000, 17200, .0003], [14200, 16300, .0005]]
+    .map(([lo, hi, g]) => [bandNoise(262144, sampleRate, lo, hi), g]);
+  for (let i = 0; i < n; i++) {
+    for (const [x, g] of room) out[i] += x[i % 262144] * g;
+    out[i] += (Math.random() - .5) * .0002 + .0006 * Math.sin(2 * Math.PI * 15730 * i / sampleRate);
+  }
+  const tones = [18000, 18400, 18800, 19200, 19600], sym = Math.round(sampleRate * 4096 / 44100);
+  let phase = 0, last = -1, tone = 0;
+  for (let i = 0; i < Math.round(4 * sampleRate); i++) {
+    if (i % sym === 0) { do tone = Math.floor(Math.random() * 5); while (tone === last); last = tone; }
+    phase += 2 * Math.PI * tones[tone] / sampleRate;
+    const edge = Math.min(1, (i % sym) / 200, (sym - i % sym) / 200);
+    out[Math.round(2.5 * sampleRate) + i] += 0.004 * edge * Math.sin(phase);
+  }
+  const block = bandNoise(131072, sampleRate, 18500, 20000), len = Math.round(2.5 * sampleRate);
+  for (let i = 0; i < len; i++) {
+    out[Math.round(8.5 * sampleRate) + i] += 0.004 * Math.min(1, i / 2000, (len - i) / 2000) * block[i % block.length];
+  }
+  return out;
+}
+
+class Detector {
+  constructor(sampleRate, fftSize = FFT_SIZE) {
+    this.hz = sampleRate / fftSize;
+    this.top = Math.min(F_HI, sampleRate / 2 - 150);
+    this.nSub = Math.max(0, Math.floor((this.top - F_LO) / SUB_HZ));
+    this.threshold = 14;
+    this.reset();
+  }
+  reset() {
+    this.history = []; this.base = null; this.frame = 0;
+    this.recent = []; this.event = null;
+  }
+  subBins(s, spread = 0) {
+    const a = Math.max(F_LO - 500, F_LO + (s - spread) * SUB_HZ);
+    const b = Math.min(this.top, F_LO + (s + 1 + spread) * SUB_HZ);
+    return [Math.ceil(a / this.hz), Math.floor(b / this.hz)];
+  }
+  /* Interpolate a per-sub-band curve at frequency f. */
+  static at(curve, f) {
+    const x = (f - F_LO) / SUB_HZ - 0.5, i = Math.floor(x);
+    if (i < 0) return curve[0];
+    if (i >= curve.length - 1) return curve[curve.length - 1];
+    return curve[i] + (curve[i + 1] - curve[i]) * (x - i);
+  }
+  /* db: spectrum in dBFS per bin; t: seconds. Returns {base, event, closed}. */
+  push(raw, t) {
+    const n = this.nSub, hz = this.hz;
+    if (!n) return { base: null, event: null, closed: null };
+    const db = raw.map(v => v > DB_MIN ? v : DB_MIN);     // also catches -Infinity and NaN
+    this.frame++;
+
+    // Two views of the background: this frame's own level per sub-band, and its median over ~12 s.
+    const now = [], local = [];
+    for (let s = 0; s < n; s++) {
+      const [a, b] = this.subBins(s);
+      now.push(median(db.subarray(a, b + 1)));
+      const [c, d] = this.subBins(s, 2);
+      local.push(median(db.subarray(c, d + 1)));
+    }
+    const frozen = this.event && t - this.event.start < 30;   // do not learn a signal as background
+    if (!this.base || (this.frame % 5 === 0 && !frozen) || (this.frame < 40 && !frozen)) {
+      this.history.push(now);
+      if (this.history.length > 48) this.history.shift();
+      this.base = now.map((_, s) => median(this.history.map(h => h[s])));
+    }
+    const base = this.base, excess = now.map((v, s) => v - base[s]);
+
+    // Loud everyday sounds (keys, clatter, hiss) also rise just below the beacon band.
+    const ref = median(excess.slice(0, 6)), spill = ref > 6;
+
+    // Narrow peaks, judged against their neighbourhood in frequency.
+    const from = Math.ceil(WATCH_LO / hz), to = Math.floor(this.top / hz) - 1;
+    let best = -Infinity, bestOver = 0;
+    const cand = [];
+    for (let k = from; k <= to; k++) {
+      if (db[k] < -120 || db[k] < db[k - 1] || db[k] < db[k + 1]) continue;
+      const over = db[k] - Detector.at(local, k * hz);
+      if (over < this.threshold) continue;
+      cand.push({ f: k * hz, db: db[k], over });
+      if (db[k] > best) { best = db[k]; bestOver = over; }
+    }
+
+    // Wide blocks, judged against the past: neighbouring sub-bands that rise together.
+    let wide = null;
+    const need = this.threshold * 0.43, firstSub = Math.ceil((WATCH_LO - F_LO) / SUB_HZ);
+    for (let s = firstSub, run = -1; s <= n; s++) {
+      const hot = s < n && now[s] > -128 && excess[s] > Math.max(need, ref + need);
+      if (hot && run < 0) run = s;
+      if (!hot && run >= 0) {
+        if (s - run >= 2) {
+          const [a] = this.subBins(run), [, b] = this.subBins(s - 1);
+          let peak = -Infinity, count = 0;
+          for (let k = a; k <= b; k++) peak = Math.max(peak, db[k]);
+          for (let k = a; k <= b; k++) if (db[k] > peak - 15) count++;
+          if (count * hz >= 450 && (!wide || s - run > wide.width)) {
+            wide = { width: s - run, lo: F_LO + run * SUB_HZ, hi: F_LO + s * SUB_HZ, over: Math.max(...excess.slice(run, s)) };
+          }
+        }
+        run = -1;
+      }
+    }
+
+    const peaks = [];
+    if (!wide) for (const c of cand.filter(c => c.db > best - 12).sort((a, b) => b.db - a.db)) {
+      if (peaks.length < 6 && peaks.every(p => Math.abs(p.f - c.f) > 60)) peaks.push(c);
+    }
+    const hit = wide || peaks.length ? { t, wide, peaks, over: wide ? wide.over : bestOver } : null;
+
+    this.recent.push({ hit, spill });
+    if (this.recent.length > 20) this.recent.shift();
+    let closed = null;
+    if (this.event) {
+      if (hit) this.extend(hit);
+      else if (t - this.event.last > 1) { closed = this.event; closed.open = false; this.event = null; this.recent = []; }
+    } else if (this.frame > 20) {
+      const span = spill ? 20 : 10, wanted = spill ? 16 : 8;
+      const hits = this.recent.slice(-span).filter(r => r.hit);
+      if (hits.length >= wanted) {
+        this.event = { start: hits[0].hit.t, last: t, open: true, over: 0, wide: 0, narrow: 0, tones: [], track: [], lo: Infinity, hi: 0 };
+        hits.forEach(r => this.extend(r.hit));
+      }
+    }
+    return { base, event: this.event, closed };
+  }
+  extend(hit) {
+    const e = this.event;
+    e.last = hit.t;
+    e.over = Math.max(e.over, hit.over);
+    if (hit.wide) {
+      e.wide++;
+      (e.wlo ||= []).push(hit.wide.lo); (e.whi ||= []).push(hit.wide.hi);
+    } else {
+      e.narrow++;
+      if (e.track.length < 1200) e.track.push([hit.t, hit.peaks[0].f]);
+      for (const p of hit.peaks) {
+        let tone = e.tones.find(x => Math.abs(x.f - p.f) < 75);
+        if (!tone) { if (e.tones.length > 200) continue; e.tones.push(tone = { f: p.f, n: 0 }); }
+        tone.f += (p.f - tone.f) / ++tone.n;
+      }
+    }
+    Object.assign(e, Detector.describe(e));
+  }
+  static describe(e) {
+    if (e.wide > e.narrow) {
+      return { kind: 'Wide block', hint: 'Spread-spectrum or fast-keyed data', lo: median(e.wlo.slice(-200)), hi: median(e.whi.slice(-200)), list: null };
+    }
+    let tones = e.tones.filter(x => x.n >= 3).sort((a, b) => a.f - b.f);
+    if (!tones.length) tones = [...e.tones].sort((a, b) => b.n - a.n).slice(0, 1);
+    const lo = tones[0].f, hi = tones[tones.length - 1].f;
+    const list = tones.length <= 6 ? tones.map(x => x.f) : null;
+    if (e.track.length >= 12 && hi - lo > 400) {
+      const m = e.track.length, mt = e.track.reduce((s, p) => s + p[0], 0) / m, mf = e.track.reduce((s, p) => s + p[1], 0) / m;
+      let a = 0, b = 0, c = 0;
+      for (const [x, y] of e.track) { a += (x - mt) * (y - mf); b += (x - mt) ** 2; c += (y - mf) ** 2; }
+      if (a * a / (b * c) > 0.95) return { kind: 'Sweep', hint: 'One tone gliding in pitch', lo, hi, list: null };
+    }
+    if (tones.length >= 3) return { kind: 'Hopping tones', hint: 'FSK-like, typical of data beacons', lo, hi, list };
+    if (tones.length === 2) return { kind: 'Two tones', hint: 'Could be simple keying or two devices', lo, hi, list };
+    return { kind: 'Steady tone', hint: 'Often electronics or a sensor', lo, hi, list };
+  }
+}
+</script>
+
+<script>
+const $ = id => document.getElementById(id);
+const khz = f => (f / 1000).toFixed(1);
+let ctx, analyser, spectrum, detector, timer;
+let mode = 'off';                 // off | mic | example
+let stream, source;               // current input
+let test = null, jammer = null;
+let ownUntil = 0;                 // our own output is on screen until this time
+let deadSince = 0;
+let rateNow = 48000;              // sample rate of whatever is on screen
+let sim = null;                   // the simulated recording being replayed
+const frames = [];                // one entry per analysed frame: { t, own }
+const marks = [];                 // events, newest last
+const notes = new Map();
+
+/* ---------- messages ---------- */
+function note(key, text) {
+  if (text) notes.set(key, text); else if (!notes.delete(key)) return;
+  $('notes').replaceChildren(...[...notes.values()].map(v => Object.assign(document.createElement('li'), { textContent: v })));
+}
+function status(text, hit = false) {
+  if ($('status').textContent !== text) $('status').textContent = text;
+  $('status').classList.toggle('hit', hit);
+}
+
+/* ---------- audio graph ---------- */
+function audioSession() {         // Safari: keep playing when locked; keep the mic usable while listening
+  try { if (navigator.audioSession) navigator.audioSession.type = mode === 'mic' ? 'play-and-record' : jammer ? 'playback' : 'auto'; } catch {}
+}
+async function ready() {
+  if (!ctx) {
+    ctx = new AudioContext({ latencyHint: 'playback' });
+    analyser = new AnalyserNode(ctx, { fftSize: FFT_SIZE, smoothingTimeConstant: 0 });
+    const mute = new GainNode(ctx, { gain: 0 });       // keeps the analyser running without being heard
+    analyser.connect(mute).connect(ctx.destination);
+    ctx.onstatechange = () => note('state', mode !== 'off' && ctx.state === 'interrupted' ? 'The system paused audio. Stop and start listening again.' : '');
+    note('rate', ctx.sampleRate < 44100 ? `The audio system runs at ${ctx.sampleRate / 1000} kHz, so it cannot carry the beacon band. A Bluetooth headset is the usual cause: disconnect it and reload.` : '');
+  }
+  if (ctx.state !== 'running') await ctx.resume();
+}
+function begin(newMode, sampleRate) {
+  mode = newMode; rateNow = sampleRate;
+  audioSession();
+  spectrum = new Float32Array(FFT_SIZE / 2);
+  detector = new Detector(sampleRate);
+  detector.threshold = +$('sens').value;
+  deadSince = ownUntil = 0; lastBase = null;
+  clearPicture(); field?.reset();
+  $('rate').textContent = newMode === 'mic' ? `${(sampleRate / 1000).toFixed(1)} kHz sample rate, sees up to ${khz(sampleRate / 2)} kHz` : 'Simulated sound, not from your room';
+  clearInterval(timer);
+  timer = setInterval(tick, TICK_MS);
+  buttons();
+}
+function stopInput() {
+  clearInterval(timer);
+  stream?.getTracks().forEach(t => { t.onended = null; t.stop(); });
+  if (source) { source.onended = null; try { source.stop?.(); } catch {} source.disconnect(); }
+  stream = source = sim = null;
+  if (test) endTest(false);
+  mode = 'off';
+  closeOpenMark();
+  note('mic', ''); note('dsp', ''); note('dead', '');
+  audioSession(); buttons(); draw();
+  status('Not listening');
+  if (ctx && !jammer) ctx.suspend();
+}
+const MIC_ERRORS = {
+  NotAllowedError: 'Microphone access was refused. Allow it for this page in the browser settings, then start again.',
+  NotFoundError: 'No microphone was found.',
+  NotReadableError: 'Another app is using the microphone. Close it, then start again.',
+};
+let starting = false;
+async function listen(deviceId) {
+  if (starting) return false;
+  starting = true; buttons();
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      note('mic', 'This browser only allows the microphone on https or localhost pages.');
+      return false;
+    }
+    if (mode !== 'off') stopInput();
+    note('mic', '');
+    status('Waiting for microphone permission');
+    const raw = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 };
+    if (deviceId) raw.deviceId = { exact: deviceId };
+    const got = await navigator.mediaDevices.getUserMedia({ audio: raw });
+    stream = got;
+    await ready();
+    source = ctx.createMediaStreamSource(stream);
+    source.connect(analyser);
+    const track = stream.getAudioTracks()[0], set = track.getSettings();
+    track.onended = () => { stopInput(); note('mic', 'The microphone was disconnected.'); };
+    const on = ['echoCancellation', 'noiseSuppression', 'autoGainControl'].filter(k => set[k]);
+    note('dsp', on.length ? 'This browser keeps voice processing on for this microphone, which can hide ultrasonic sound.' : '');
+    if (marks.some(m => m.sim)) clearLog();
+    begin('mic', ctx.sampleRate);
+    listMics(set.deviceId);
+    return true;
+  } catch (e) {
+    stopInput();
+    note('mic', MIC_ERRORS[e.name] || `The microphone could not start (${e.name}).`);
+    return false;
+  } finally { starting = false; buttons(); }
+}
+async function listMics(current) {
+  const mics = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput' && d.deviceId);
+  $('mic').replaceChildren(...mics.map((d, i) => new Option(d.label || `Microphone ${i + 1}`, d.deviceId, false, d.deviceId === current)));
+  $('micwrap').hidden = mics.length < 2;
+}
+/* Replays the simulated recording through the same detector. Nothing is played aloud. */
+const blackman = Float64Array.from({ length: FFT_SIZE }, (_, i) => .42 - .5 * Math.cos(2 * Math.PI * i / FFT_SIZE) + .08 * Math.cos(4 * Math.PI * i / FFT_SIZE));
+function example(skip = 0) {
+  if (mode !== 'off') stopInput();
+  if (marks.some(m => m.sim)) clearLog();
+  sim = { data: exampleSignal(48000), end: FFT_SIZE };
+  begin('example', 48000);
+  for (let i = 0; i < skip && mode === 'example'; i++) tick(true);
+  draw();
+}
+function readExample() {
+  const re = new Float64Array(FFT_SIZE), im = new Float64Array(FFT_SIZE), from = sim.end - FFT_SIZE;
+  for (let i = 0; i < FFT_SIZE; i++) re[i] = sim.data[from + i] * blackman[i];
+  fft(re, im);
+  for (let k = 0; k < FFT_SIZE / 2; k++) spectrum[k] = 20 * Math.log10(Math.hypot(re[k], im[k]) / FFT_SIZE);
+  sim.end += Math.round(48000 * TICK_MS / 1000);
+  return sim.end / 48000;
+}
+
+/* ---------- each frame ---------- */
+function tick(quiet) {
+  let t;
+  if (mode === 'example') {
+    if (sim.end > sim.data.length) { stopInput(); status('Example finished. Start listening to see your own room.'); return; }
+    t = readExample();
+  } else {
+    if (ctx.state !== 'running') return;
+    analyser.getFloatFrequencyData(spectrum);
+    t = ctx.currentTime;
+  }
+  if (jammer || test?.playing) ownUntil = t + 0.4;
+  const own = t < ownUntil && mode === 'mic';
+  frames.push({ t, own });
+  if (frames.length > 1200) frames.shift();
+  if (test) testFrame();
+
+  if (own) {                                            // never log our own sound
+    if (detector.event) { closeOpenMark(); }
+    detector.event = null; detector.recent = [];
+    measure(detector.base);
+    status(test ? 'Testing this device' : 'Detection paused while noise is playing');
+  } else {
+    const r = detector.push(spectrum, t);
+    if (r.closed) closeOpenMark();
+    if (r.event) {
+      if (!marks.length || marks[marks.length - 1].e !== r.event) {
+        marks.push({ e: r.event, at: new Date(), sim: mode === 'example', drawn: true });
+        if (marks.length > 200) marks.shift();
+        logRow(marks[marks.length - 1], true);
+      } else logRow(marks[marks.length - 1]);
+    }
+    measure(r.base);
+    const prefix = mode === 'example' ? 'Example: ' : '';
+    if (r.event) status(`${prefix}${r.event.kind.toLowerCase()}, ${range(r.event)}`.replace(/^./, c => c.toUpperCase()), true);
+    else status(detector.frame < 20 ? 'Learning the background' : `${prefix}${prefix ? 'n' : 'N'}o signal above 17.5 kHz`);
+    if (mode === 'mic') checkDead(t);
+  }
+  if (quiet !== true) draw();
+}
+/* A mic path that cuts off high frequencies delivers digital silence, not faint noise. */
+function checkDead(t) {
+  if (!detector.nSub) return;
+  const level = (lo, hi) => median(spectrum.subarray(Math.round(lo / detector.hz), Math.round(hi / detector.hz)).map(v => v > -200 ? v : -200));
+  if (level(18000, 20000) >= -150) { deadSince = 0; note('dead', ''); }
+  else if (!deadSince) deadSince = t;
+  else if (t - deadSince > 2) note('dead', level(200, 8000) < -150
+    ? 'The microphone is sending complete silence. Check that it is not muted and that the system privacy settings allow this browser to use it.'
+    : 'This microphone sends nothing at all between 18 and 20 kHz, so beacons cannot be seen. Try the built-in microphone.');
+}
+const range = e => e.hi - e.lo < 60 ? `${khz(e.lo)} kHz` : `${khz(e.lo)}–${khz(e.hi)} kHz`;
+
+/* ---------- log ---------- */
+function logRow(m, fresh) {
+  if (fresh) {
+    m.row = document.createElement('tr');
+    m.row.className = 'now';
+    for (let i = 0; i < 5; i++) m.row.append(document.createElement('td'));
+    for (const i of [0, 2, 3, 4]) m.row.children[i].className = 'n';
+    m.row.children[0].textContent = m.at.toLocaleTimeString();
+    $('log').tBodies[0].prepend(m.row);
+    while ($('log').tBodies[0].rows.length > 200) $('log').tBodies[0].lastChild.remove();
+    $('log').hidden = $('clear').hidden = false; $('nolog').hidden = true;
+  }
+  const c = m.row.children, e = m.e, key = e.kind;
+  if (m.key !== key) {
+    m.key = key;
+    m.row.style.setProperty('--pill', HUES[e.kind]);
+    c[1].replaceChildren(key, Object.assign(document.createElement('small'), { textContent: (m.sim ? 'Simulated. ' : '') + e.hint }));
+  }
+  c[2].textContent = e.list && e.list.length > 2 && e.list.length <= 5 ? e.list.map(khz).join(' ') + ' kHz' : range(e);
+  c[3].textContent = `${Math.round(e.over)} dB`;
+  c[4].textContent = `${(e.last - e.start).toFixed(1)} s`;
+}
+function closeOpenMark() {
+  const m = marks[marks.length - 1];
+  if (m) { m.e.open = false; m.row?.classList.remove('now'); }
+}
+
+/* ---------- shared picture data ---------- */
+const HUES = { 'Hopping tones': '#5b3fc4', 'Wide block': '#2f86d6', 'Sweep': '#c04a8c', 'Two tones': '#f0643f', 'Steady tone': '#f7a13b' };
+const COLS = 144, ROWS = 128;                          // cells of the 3D field
+const cv = $('spec'), g2 = cv.getContext('2d');
+const ink = document.createElement('canvas'), ig = ink.getContext('2d');   // the waterfall, scrolling down
+const cells = new Uint8Array(COLS * ROWS), rowMax = new Float32Array(COLS);
+const seconds = [];                                    // was a signal present in each past second?
+let W = 0, H = 0, dpr = 1, geo = null, head = 0, beat = 0;
+let fast = [], slow = [], crest = [], steps = new Float32Array(9), loud = 3, legend = [], readout = [];
+
+const mix = (a, b, x) => a + (b - a) * x, clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+function speckle(draw, w = 256, h = 256) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h); return c;
+}
+const streaks = speckle((c, w, h) => {                 // fine vertical grain on the towers
+  for (let x = 0; x < w; x++) for (let y = 0; y < h;) {
+    const n = 4 + Math.random() * 60; c.fillStyle = `rgba(10,8,30,${Math.random() * .42})`; c.fillRect(x, y, 1, n); y += n;
+  }
+});
+const sand = speckle((c, w, h) => {
+  for (let i = 0; i < 9000; i++) { c.fillStyle = Math.random() < .5 ? 'rgba(90,40,60,.13)' : 'rgba(255,255,220,.16)'; c.fillRect(Math.random() * w | 0, Math.random() * h | 0, 1, 1); }
+});
+
+function clearPicture() {
+  frames.length = seconds.length = 0; cells.fill(0); rowMax.fill(0); head = beat = 0;
+  fast = []; slow = []; crest = []; steps.fill(0); legend = []; readout = [];
+  ig.clearRect(0, 0, ink.width, ink.height);
+  for (const m of marks) m.drawn = false;
+}
+function resize() {
+  const box = $('poster').getBoundingClientRect();
+  if (!box.width) return;
+  dpr = Math.min(2, devicePixelRatio || 1);
+  W = box.width; H = box.height;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  const small = W < 640, top = small ? 84 : 104, bottom = H - 30;
+  geo = { small, l: 0, r: W, top, bottom, ground: mix(top, bottom, small ? .62 : .64), rowH: small ? 1 : 1.25, n: Math.round(W / (small ? 2.5 : 4)) };
+  const old = speckle(c => ink.width && c.drawImage(ink, 0, 0), ink.width || 1, ink.height || 1);
+  ink.width = Math.round(W * dpr); ink.height = Math.round((bottom - geo.ground) * dpr);
+  ig.drawImage(old, 0, 0, ink.width, old.height);
+  fast = []; slow = []; crest = [];
+  if (lastBase) measure(lastBase, false);
+  draw();
+}
+const xOf = f => (f - F_LO) / (F_HI - F_LO) * W;
+let lastBase = null;
+
+/* Fold one spectrum into every layer of the picture. */
+function measure(base, advance = true) {
+  if (!base || !geo) return;
+  lastBase = base;
+  const n = geo.n, hz = rateNow / FFT_SIZE, limit = detector.top;
+  const rise = (a, b) => {
+    if (a >= limit) return 0;
+    let v = DB_MIN;
+    for (let k = Math.max(1, Math.round(a / hz)), e = Math.max(k, Math.round(b / hz) - 1); k <= e; k++) if (spectrum[k] > v) v = spectrum[k];
+    return Math.max(0, v - Detector.at(base, (a + b) / 2));
+  };
+  const span = (F_HI - F_LO) / n, now = Array.from({ length: n }, (_, i) => rise(F_LO + i * span, F_LO + (i + 1) * span));
+  if (fast.length !== n) { fast = now.slice(); slow = now.slice(); }
+  for (let i = 0; i < n; i++) { fast[i] = Math.max(now[i], fast[i] - .16); slow[i] = Math.max(now[i], slow[i] - .045); }
+
+  // The dune is the background itself: louder parts of the band stand higher.
+  const low = Math.min(...base), hill = Array.from({ length: 73 }, (_, i) => {
+    let s = 0, w = 0;
+    for (let j = -8; j <= 8; j++) { const f = F_LO + i * 125 + j * 110, q = Math.exp(-j * j / 22); s += q * Detector.at(base, clamp(f, F_LO, limit)); w += q; }
+    return clamp((s / w - low) / 32);
+  });
+  crest = crest.length ? crest.map((v, i) => mix(v, hill[i], .06)) : hill;
+
+  for (let b = 0; b < 9; b++) {
+    const a = Math.floor(b * n / 9), m = Math.max(...fast.slice(a, Math.floor((b + 1) * n / 9)));
+    steps[b] = mix(steps[b], m, advance ? .12 : 1);
+  }
+  if (!advance) return;
+
+  // waterfall: one new row at the top of the ground
+  const rh = Math.max(1, Math.round(geo.rowH * dpr)), w = ink.width;
+  ig.globalCompositeOperation = 'copy'; ig.drawImage(ink, 0, rh); ig.globalCompositeOperation = 'source-over';
+  const img = ig.createImageData(w, rh), step = (F_HI - F_LO) / w;
+  for (let x = 0; x < w; x++) {
+    const v = clamp((rise(F_LO + x * step, F_LO + (x + 1) * step) - 5) / 38);
+    if (!v) continue;
+    for (let y = 0; y < rh; y++) {
+      const i = (y * w + x) * 4;
+      img.data[i] = mix(150, 38, v); img.data[i + 1] = mix(50, 18, v); img.data[i + 2] = mix(120, 120, v); img.data[i + 3] = 255 * Math.min(1, v * 1.35);
+    }
+  }
+  ig.putImageData(img, 0, 0);
+
+  // 3D field: two frames per row
+  for (let c = 0; c < COLS; c++) rowMax[c] = Math.max(rowMax[c], rise(F_LO + c * 62.5, F_LO + (c + 1) * 62.5));
+  if (++beat % 2 === 0) {
+    for (let c = 0; c < COLS; c++) cells[head * COLS + c] = 255 * clamp((rowMax[c] - 1) / 54);
+    rowMax.fill(0); field?.upload(head); head = (head + 1) % ROWS;
+  }
+  if (beat % 20 === 1) { seconds.push(false); if (seconds.length > 120) seconds.shift(); }
+  if (detector.event) seconds[seconds.length - 1] = true;
+
+  if (beat % 5 === 1) {                                // figures change four times a second, so they can be read
+    let k0 = Math.ceil(WATCH_LO / hz), pk = k0;
+    for (let k = k0; k * hz < limit; k++) if (spectrum[k] > spectrum[pk]) pk = k;
+    loud = 2; for (let b = 2; b < 9; b++) if (steps[b] > steps[loud]) loud = b;
+    legend = Array.from({ length: 26 }, (_, i) => { const f = WATCH_LO + i * 250; return { f, v: f + 250 > limit + 100 ? null : rise(f, f + 250) }; });
+    readout = [['Strongest', `${(pk * hz / 1000).toFixed(2)} kHz`], ['Level', `${Math.round(Math.max(DB_MIN, spectrum[pk]))} dBFS`], ['Above noise', `${Math.round(rise(pk * hz - 1, pk * hz + hz))} dB`],
+      ['Background', `${Math.round(median(base))} dBFS`], ['Trigger', `${detector.threshold} dB`], ['Bin width', `${hz.toFixed(2)} Hz`], ['Window', `${Math.round(1000 / hz)} ms`],
+      ['Top', `${(limit / 1000).toFixed(1)} kHz`], ['Signals', String(marks.filter(m => m.drawn).length)]];
+  }
+}
+
+/* ---------- the poster ---------- */
+const FONT = '"Helvetica Neue", Helvetica, Arial, sans-serif';
+function dot(x, y, r = 2) { g2.beginPath(); g2.arc(x, y, r, 0, 7); g2.fill(); }
+function line(x1, y1, x2, y2) { g2.beginPath(); g2.moveTo(x1, y1); g2.lineTo(x2, y2); g2.stroke(); }
+function heat(v) {                                     // pill colour for a level in dB
+  const s = [[92, 96, 120], [247, 161, 59], [240, 100, 63], [192, 74, 140], [110, 90, 230], [90, 200, 240]], p = clamp(v / 50) * 4.99, i = p | 0;
+  return `rgb(${s[i].map((c, j) => Math.round(mix(c, s[i + 1][j], p - i)))})`;
+}
+function draw() {
+  if (!geo) return;
+  const { small, top, bottom, ground, n } = geo, g = g2, col = W / n;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, W, H);
+  g.lineWidth = .75; g.textBaseline = 'middle';
+  const duneY = x => {
+    if (!crest.length) return ground;
+    const p = clamp(x / W) * (crest.length - 1), i = Math.min(crest.length - 2, p | 0);
+    return ground - (small ? 60 : 118) * mix(crest[i], crest[i + 1], p - i);
+  };
+  const stepY = b => top - steps[b] / 60 * (small ? 34 : 52);
+  const scale = (ground - top - 26) / 62;
+
+  // sky: one black slab per kilohertz, raised by its own peak level
+  g.fillStyle = '#0c0b10';
+  g.beginPath(); g.moveTo(0, bottom);
+  for (let b = 0; b < 9; b++) { const y = Math.round(stepY(b)); g.lineTo(Math.round(b * W / 9), y); g.lineTo(Math.round((b + 1) * W / 9), y); }
+  g.lineTo(W, bottom); g.fill();
+  if (steps[loud] > 18) {                              // the loudest band is lit
+    const x = Math.round(loud * W / 9), y = Math.round(stepY(loud)), t = g.createLinearGradient(0, y, 0, mix(y, ground, .75));
+    t.addColorStop(0, '#2b8d99'); t.addColorStop(.45, 'rgba(24,72,96,.75)'); t.addColorStop(1, 'rgba(12,11,16,0)');
+    g.fillStyle = t; g.fillRect(x, y, Math.round((loud + 1) * W / 9) - x, ground - y);
+  }
+
+  // band callouts on the paper
+  g.font = `11px ${FONT}`;
+  for (let b = 0; b < 9; b++) {
+    const x = Math.round(b * W / 9) + .5, y = stepY(b), ly = small ? 12 + (b % 3) * 13 : 12 + (b * 2 % 3) * 15;
+    if (b) {
+      g.strokeStyle = 'rgba(20,20,26,.55)'; line(x, ly, x, y);
+      g.strokeStyle = 'rgba(190,205,255,.2)'; line(x, y, x, duneY(x));
+    }
+    if (!frames.length || !b || (small && b !== loud) || (b + 15) * 1000 >= detector.top) continue;
+    g.fillStyle = '#14141a'; dot(x, ly, 2.2);
+    g.textAlign = small && b > 5 ? 'right' : 'left';
+    g.fillText(small ? `${b + 15}–${b + 16} kHz, ${Math.round(steps[b])} dB` : `${b + 15}–${b + 16}${W < 1100 ? '' : ' kHz'}  +${Math.round(steps[b])} dB`, x + (small && b > 5 ? -7 : 7), ly);
+  }
+  // two minutes of presence, one cell per second
+  {
+    const cw = small ? 3.5 : 6.5, rows = 10, x0 = small ? 0 : 1, y0 = small ? 4 : 2;
+    g.strokeStyle = 'rgba(20,20,26,.6)'; g.fillStyle = '#14141a'; g.lineWidth = .5;
+    for (let i = 0; i < 120; i++) {
+      const x = x0 + (i % 12) * cw, y = y0 + (i / 12 | 0) * cw;
+      g.strokeRect(x, y, cw, cw);
+      if (seconds[i]) g.fillRect(x + 1, y + 1, cw - 2, cw - 2);
+    }
+    g.lineWidth = .75; g.textAlign = 'left';
+    if (!small && W > 1000) ['signal seen,', 'by second'].forEach((s, i) => g.fillText(s, 86, 8 + i * 13));
+  }
+
+  // towers
+  const paint = g.createLinearGradient(0, top + 10, 0, ground);
+  [[0, '#8fe3f2'], [.14, '#2f9be0'], [.32, '#3d49cf'], [.5, '#7443c2'], [.66, '#d24d86'], [.8, '#f3603f'], [1, '#f9a53f']].forEach(s => paint.addColorStop(...s));
+  if (fast.length) {
+    const towers = new Path2D(), back = new Path2D(), gap = small ? .5 : .8;
+    const lim = xOf(detector.top);
+    for (let i = 0; i < n; i++) {
+      const x = i * col, y = duneY(x + col / 2);
+      if (x > lim) break;
+      towers.rect(x, y - fast[i] * scale, col - gap, fast[i] * scale + 6);
+      const h = Math.max(slow[i], fast[i]) * scale;
+      back.rect(x + col * .35, y - h - 3 - (i * 7 % 5) * 2, .8, h);
+    }
+    g.fillStyle = paint; g.globalAlpha = .7; g.fill(back); g.globalAlpha = 1; g.fill(towers);
+    g.fillStyle = g.createPattern(streaks, 'repeat'); g.fill(towers);
+  }
+
+  // ground: the dune, then the waterfall inked into it
+  const dune = new Path2D(); dune.moveTo(0, bottom);
+  for (let x = 0; x <= W; x += 4) dune.lineTo(x, duneY(x));
+  dune.lineTo(W, duneY(W)); dune.lineTo(W, bottom);
+  const crestTop = ground - (small ? 60 : 118), soil = g.createLinearGradient(0, crestTop, small ? 0 : W * .035, bottom + 20);
+  [[0, '#ee5a3c'], [.16, '#f47f3b'], [.36, '#f7a63e'], [.58, '#eec04c'], [.78, '#a5c882'], [1, '#5fb9b4']].forEach(s => soil.addColorStop(...s));
+  g.save(); g.clip(dune);
+  g.fillStyle = soil; g.fillRect(0, crestTop - 2, W, bottom);
+  g.fillStyle = g.createPattern(sand, 'repeat'); g.fillRect(0, crestTop - 2, W, bottom);
+  g.strokeStyle = 'rgba(80,30,80,.16)';                // contour lines under the crest
+  for (let k = 1; k < 7; k++) { g.beginPath(); for (let x = 0; x <= W; x += 6) { const d = duneY(x); g.lineTo(x, mix(d, ground + 4, k / 7)); } g.stroke(); }
+  g.drawImage(ink, 0, ground, W, bottom - ground);
+  g.restore();
+
+  // seconds down the ground
+  const last = frames.length - 1, rowY = i => ground + (last - i) * Math.max(1, Math.round(geo.rowH * dpr)) / dpr;
+  g.font = `11px ${FONT}`; g.textAlign = 'left'; g.fillStyle = '#14141a'; g.strokeStyle = 'rgba(20,20,26,.35)';
+  for (let s = 2; s < 40; s += 2) {
+    const y = rowY(last - s * 20);
+    if (y > bottom - 8 || last < 0) break;
+    line(0, y, s % 4 ? 8 : 16, y); if (s % 4 === 0) g.fillText(`−${s} s`, 21, y);
+  }
+  for (let i = last, from = -1; i >= -1; i--) {        // our own output
+    const own = i >= 0 && frames[i].own;
+    if (own && from < 0) from = i;
+    if (!own && from >= 0) {
+      const y = rowY(from), e = Math.min(bottom, rowY(i));
+      if (y < bottom) { g.fillRect(0, y, 4, e - y); if (e - y > 16) g.fillText('own output', small ? 58 : 66, y + 7); }
+      from = -1;
+    }
+  }
+
+  // detections: a bracket on the ground and, for the latest, plumb lines through the sky
+  const indexAt = t => { let i = frames.findIndex(f => f.t >= t); return i < 0 ? frames.length : i; };
+  const shown = marks.filter(m => m.drawn);
+  for (const m of shown) {
+    const y1 = rowY(indexAt(m.e.last)), y2 = Math.min(bottom - 1, rowY(indexAt(m.e.start)));
+    if (y1 > bottom - 4 || y2 <= y1) continue;
+    const a = xOf(m.e.lo - 130), b = xOf(m.e.hi + 130);
+    g.strokeStyle = g.fillStyle = '#14141a'; g.lineWidth = 1;
+    g.strokeRect(a, y1, b - a, y2 - y1); dot(a, y1); dot(b, y2);
+    line(b, y1 + .5, b + 14, y1 + .5); dot(b + 14, y1 + .5);
+    g.font = `600 12px ${FONT}`; g.fillText(m.e.kind, b + 21, y1 + 1);
+    g.font = `11px ${FONT}`; g.fillText(range(m.e), b + 21, y1 + 16);
+    if (!small && y2 - y1 > 34) g.fillText(`${(m.e.last - m.e.start).toFixed(1)} s, +${Math.round(m.e.over)} dB`, b + 21, y1 + 30);
+  }
+  const cur = shown[shown.length - 1];
+  if (cur && rowY(indexAt(cur.e.last)) < bottom) {
+    const tones = cur.e.list || [cur.e.lo, cur.e.hi];
+    g.font = `11px ${FONT}`; g.lineWidth = .75;
+    tones.forEach((f, i) => {
+      const x = xOf(f), y = top + 16 + (i % 3) * (small ? 14 : 18);
+      g.strokeStyle = 'rgba(255,255,255,.6)'; line(x, y, x, rowY(indexAt(cur.e.last)));
+      g.fillStyle = '#fff'; dot(x, y, 2.4);
+      if (!small || i === 0 || i === tones.length - 1) { g.textAlign = i || tones.length === 1 ? 'left' : 'right'; g.fillText((f / 1000).toFixed(2), x + (g.textAlign === 'left' ? 6 : -6), y); }
+    });
+  }
+
+  // legends in the sky
+  if (!small && legend.length) {
+    const x = 28, y0 = top + 18, room = ground - 165 - y0, every = room / 27 >= 10 ? 1 : 2, pitch = Math.min(14, room / (27 / every));
+    {
+      g.font = `${pitch > 12 ? 11 : 10}px ${FONT}`;
+      legend.filter((_, i) => i % every === 0).forEach((r, i) => {
+        const y = y0 + i * pitch + (r.f >= 20000 ? pitch * .7 : 0);
+        g.fillStyle = r.v === null ? '#33323c' : heat(r.v);
+        g.beginPath(); g.roundRect(x, y - 3.5, 15, 7, 3.5); g.fill();
+        g.fillStyle = r.v === null ? '#7d7c88' : '#f0eff5'; g.textAlign = 'left'; g.fillText((r.f / 1000).toFixed(2), x + 22, y);
+        if (r.v !== null) { g.fillStyle = heat(r.v); g.fillRect(x + 56, y - 1.5, Math.max(1, r.v * 1.1), 3); }
+      });
+    }
+    const rx = W - 196, ry = top + 26;
+    if (W > 900) {
+      g.font = `11px ${FONT}`;
+      readout.forEach(([k, v], i) => {
+        const y = ry + i * 17;
+        g.fillStyle = ['#8f6bff', '#a766e8', '#c565c8', '#e066a0', '#f0707a', '#f58560', '#f7a13b', '#5fb9b4', '#5ac8f0'][i];
+        g.beginPath(); g.roundRect(rx, y - 3.5, 15, 7, 3.5); g.fill();
+        g.fillStyle = '#c9c8d4'; g.textAlign = 'left'; g.fillText(k, rx + 23, y);
+        g.fillStyle = '#fff'; g.fillText(v, rx + 100, y);
+      });
+    }
+  }
+  if (detector && detector.top < F_HI - 400) {         // what this device cannot see
+    const x = xOf(detector.top); g.strokeStyle = 'rgba(255,255,255,.35)'; g.setLineDash([2, 3]); line(x, mix(top, ground, .5), x, duneY(x)); g.setLineDash([]);
+    g.fillStyle = '#c9c8d4'; g.textAlign = 'right'; g.font = `11px ${FONT}`; if (!small) g.fillText('limit of this device', x - 7, mix(top, ground, .5) + 5);
+  }
+
+  // frequency axis on the paper
+  g.font = `12px ${FONT}`; g.fillStyle = '#14141a'; g.strokeStyle = '#14141a'; g.lineWidth = .75;
+  for (let q = 0; q <= 36; q++) { const x = clamp(q * W / 36, .5, W - .5); line(x, bottom + 3, x, bottom + (q % 4 ? 6 : 10)); }
+  for (let f = 15; f <= 24; f++) { g.textAlign = f === 15 ? 'left' : f === 24 ? 'right' : 'center'; g.fillText(f === 24 ? (small ? '24k' : '24 kHz') : f, xOf(f * 1000), bottom + 20); }
+  g.fillStyle = '#4a35c0'; g.fillRect(xOf(18000), bottom + 2, xOf(20000) - xOf(18000), 3);   // the usual beacon band
+  field?.request();
+}
+
+/* ---------- the 3D field ---------- */
+const field = (() => {
+  const box = $('field'), c = $('gl'), gl = c.getContext('webgl2', { antialias: true, alpha: false });
+  if (!gl) { $('fieldwrap').hidden = true; return null; }
+  const vs = `#version 300 es
+  in vec4 p; uniform highp sampler2D d; uniform mat4 m; uniform int head; out float y; out float lit; out float full; out float fade;
+  void main() {
+    int c = gl_InstanceID % ${COLS}, r = gl_InstanceID / ${COLS};
+    float h = texelFetch(d, ivec2(c, (head - 1 - r + ${ROWS * 2}) % ${ROWS}), 0).r;
+    full = h; y = p.y; lit = p.w; fade = float(r) / ${ROWS}.;
+    gl_Position = m * vec4((float(c) + p.x * .74) / ${COLS}. * 2.3 - 1.15, p.y * (h * .98 + .006), .8 - (float(r) + p.z * .74) / ${ROWS}. * 1.6, 1.);
+  }`;
+  const fs = `#version 300 es
+  precision highp float; in float y; in float lit; in float full; in float fade; out vec4 o;
+  vec3 ramp(float t) {
+    vec3 s[8] = vec3[8](vec3(.05,.08,.17), vec3(.17,.12,.36), vec3(.44,.24,.68), vec3(.80,.18,.27), vec3(1.,.47,.12), vec3(1.,.80,.20), vec3(1.,.94,.66), vec3(1.));
+    float x = clamp(t, 0., .999) * 7.; int i = int(x); return mix(s[i], s[i + 1], fract(x));
+  }
+  void main() { vec3 k = ramp(mix(full * .3, full, y) * .97); o = vec4(k * lit * mix(.42, 1., y), 1.); }`;
+  const prog = gl.createProgram();
+  for (const [t, s] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const h = gl.createShader(t); gl.shaderSource(h, s); gl.compileShader(h); if (!gl.getShaderParameter(h, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(h)); gl.attachShader(prog, h); }
+  gl.linkProgram(prog); gl.useProgram(prog);
+  const v = [], quad = (a, b, c, d, l) => [a, b, c, a, c, d].forEach(q => v.push(...q, l));
+  quad([0, 1, 0], [1, 1, 0], [1, 1, 1], [0, 1, 1], 1.15);            // top, front, right, left; z runs backwards in time
+  quad([0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], .92);
+  quad([1, 0, 0], [1, 0, 1], [1, 1, 1], [1, 1, 0], .62);
+  quad([0, 0, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0], .7);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 4, gl.FLOAT, false, 0, 0);
+  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture()); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, COLS, ROWS, 0, gl.RED, gl.UNSIGNED_BYTE, cells);
+  for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
+  gl.enable(gl.DEPTH_TEST);
+  const uM = gl.getUniformLocation(prog, 'm'), uH = gl.getUniformLocation(prog, 'head');
+  const glow = $('glow'), gg = glow.getContext('2d'), ax = $('axes'), ag = ax.getContext('2d');
+  let yaw = -.52, w = 0, h = 0, seen = true, queued = false, M;
+  function matrix() {
+    const pitch = .4, cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const a = w / h, f = 3.55 * Math.min(1, a / 1.75), dist = 4.1, n = .5, z = 12, A = (z + n) / (n - z), B = 2 * z * n / (n - z), drop = -.2;
+    // rows of view = Rx(pitch) * Ry(yaw), then translate, then perspective; stored by column
+    const r = [[cy, 0, sy, 0], [sp * sy, cp, -sp * cy, drop], [-cp * sy, sp, cp * cy, -dist]];
+    M = new Float32Array(16);
+    for (let j = 0; j < 4; j++) { M[j * 4] = r[0][j] * f / a; M[j * 4 + 1] = r[1][j] * f; M[j * 4 + 2] = r[2][j] * A + (j === 3 ? B : 0); M[j * 4 + 3] = -r[2][j]; }
+  }
+  const at = (x, y, z) => { const q = i => M[i] * x + M[4 + i] * y + M[8 + i] * z + M[12 + i], k = q(3); return [(q(0) / k + 1) / 2 * w, (1 - q(1) / k) / 2 * h]; };
+  function render() {
+    queued = false;
+    if (!w || !seen) return;
+    matrix();
+    gl.viewport(0, 0, c.width, c.height); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.uniformMatrix4fv(uM, false, M); gl.uniform1i(uH, head);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, 24, COLS * ROWS);
+    gg.drawImage(c, 0, 0, glow.width, glow.height);
+    const s = ax.width / w; ag.setTransform(s, 0, 0, s, 0, 0); ag.clearRect(0, 0, w, h);
+    ag.font = `12px ${FONT}`; ag.fillStyle = '#c9c8d4'; ag.strokeStyle = '#8d8c99'; ag.lineWidth = 1; ag.textBaseline = 'middle';
+    const seg = (a, b) => { ag.beginPath(); ag.moveTo(...a); ag.lineTo(...b); ag.stroke(); };
+    // the level axis stands on whichever corner is furthest left
+    const corners = [[-1.17, .82], [-1.17, -.82], [1.17, -.82], [1.17, .82]].sort((p, q) => at(p[0], 0, p[1])[0] - at(q[0], 0, q[1])[0]), [kx, kz] = corners[0], tiny = w < 560;
+    seg(at(kx, 0, kz), at(kx, 50 / 54 * .98, kz));
+    ag.textAlign = 'right';
+    for (let d = 0; d <= 50; d += 10) { const [x, y] = at(kx, d / 54 * .98, kz); seg([x - 7, y], [x, y]); if (d || !tiny) ag.fillText(d === 50 && !tiny ? '50 dB' : d, x - 11, y); }
+    const near = Math.cos(yaw) > 0 ? .8 : -.8, side = Math.sin(yaw) < 0 ? 1.15 : -1.15;
+    ag.textAlign = 'center';
+    for (let f = 15; f <= 24; f += tiny ? 3 : 1) { const x = (f - 15) / 9 * 2.3 - 1.15, a = at(x, 0, near * 1.02), b = at(x, 0, near * 1.07), t = at(x, 0, near * (tiny ? 1.3 : 1.17)); seg(a, b); ag.fillText(f === 24 ? '24 kHz' : f, ...t); }
+    ag.textAlign = 'left';
+    for (let q = 4; q <= 12; q += 4) { const z = .8 - q / 12.8 * 1.6, a = at(side * 1.01, 0, z), b = at(side * 1.035, 0, z), t = at(side * 1.055, 0, z); seg(a, b); if (!tiny || q === 8) { ag.textAlign = t[0] > w / 2 ? 'left' : 'right'; ag.fillText(`−${q} s`, ...t); } }
+  }
+  const request = () => { if (!queued) { queued = true; requestAnimationFrame(render); } };
+  new ResizeObserver(() => {
+    w = box.clientWidth; h = box.clientHeight; const s = Math.min(2, devicePixelRatio || 1);
+    for (const k of [c, ax]) { k.width = Math.round(w * s); k.height = Math.round(h * s); }
+    glow.width = Math.round(w / 5); glow.height = Math.round(h / 5); request();
+  }).observe(box);
+  new IntersectionObserver(e => { seen = e[e.length - 1].isIntersecting; if (seen) request(); }).observe(box);
+  box.addEventListener('pointerdown', e => { box.setPointerCapture(e.pointerId); box.dataset.x = e.clientX; });
+  box.addEventListener('pointermove', e => { if (!box.hasPointerCapture(e.pointerId)) return; yaw = clamp(yaw + (e.clientX - box.dataset.x) * .006, -1.25, 1.25); box.dataset.x = e.clientX; request(); });
+  return { request, upload: r => { gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, r, COLS, 1, gl.RED, gl.UNSIGNED_BYTE, cells, r * COLS); }, reset: () => gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, COLS, ROWS, gl.RED, gl.UNSIGNED_BYTE, cells) };
+})();
+
+/* ---------- device test ---------- */
+async function runTest() {
+  if (test) return;
+  if (jammer) stopJam();
+  if (mode !== 'mic' && !(await listen())) return;
+  const top = Math.min(22000, ctx.sampleRate / 2 - 300);
+  if (top < 18000) return;
+  const osc = new OscillatorNode(ctx, { frequency: 17000 }), g = new GainNode(ctx, { gain: 0 });
+  const t0 = ctx.currentTime + 1.6, dur = 6;
+  osc.frequency.setValueAtTime(17000, t0);
+  osc.frequency.linearRampToValueAtTime(top, t0 + dur);
+  g.gain.setValueAtTime(0, t0);
+  g.gain.linearRampToValueAtTime(0.25, t0 + 0.2);
+  g.gain.setValueAtTime(0.25, t0 + dur - 0.2);
+  g.gain.linearRampToValueAtTime(0, t0 + dur);
+  osc.connect(g).connect(ctx.destination);
+  osc.start(t0); osc.stop(t0 + dur + 0.05);
+  test = { osc, t0, dur, end: t0 + dur + 1.2, top, on: [], off: [], all: [], playing: false };
+  buttons();
+}
+function testLevels() {                                  // mean power in each 250 Hz step
+  const hz = ctx.sampleRate / FFT_SIZE, out = [];
+  for (let f = 17000; f + 250 <= test.top; f += 250) {
+    let p = 0, n = 0;
+    for (let k = Math.ceil(f / hz); k * hz < f + 250; k++, n++) p += 10 ** (Math.max(DB_MIN, spectrum[k]) / 10);
+    out.push(10 * Math.log10(p / n));
+  }
+  return out;
+}
+function testFrame() {
+  const t = ctx.currentTime, lv = testLevels();
+  test.playing = t >= test.t0 - 0.1;
+  if (t >= test.end) return endTest(true);
+  // A step only counts while the sweep passes it (allowing for audio delay). Whatever is there at
+  // other times is somebody else's sound, and becomes the level to beat.
+  lv.forEach((v, i) => {
+    (test.all[i] ||= []).push(v);
+    const since = t - (test.t0 + i * 250 / (test.top - 17000) * test.dur);
+    if (since > 0 && since < 1) test.on[i] = Math.max(v, test.on[i] ?? -Infinity);
+    else if (since < -0.4 || since > 1.4) test.off[i] = Math.max(v, test.off[i] ?? -Infinity);
+  });
+}
+function endTest(done) {
+  const r = test; test = null;
+  try { r.osc.stop(); } catch {}
+  buttons();
+  if (!done) return;
+  const gain = Array.from(r.on, (v, i) => Math.max(0, v - r.off[i]) || 0);
+  const grade = gain.map(v => v >= 10 ? '' : v >= 5 ? 'weak' : 'none');
+  $('result').hidden = false;
+  $('topend').textContent = `${khz(r.top)} kHz`;
+  $('bars').replaceChildren(...gain.map((v, i) => {
+    const b = document.createElement('i');
+    b.className = grade[i]; b.style.height = `${Math.max(2, Math.min(100, v / 50 * 100))}%`;
+    b.title = `${(17 + i * 0.25).toFixed(2)} kHz: ${Math.max(0, Math.round(v))} dB above noise`;
+    return b;
+  }));
+  const inBand = grade.slice(4, 12), good = inBand.filter(x => x === '').length;
+  let reach = -1; grade.forEach((x, i) => { if (x === '') reach = i; });
+  const crowded = r.all.some((a, i) => i >= 2 && i < 12 && grade[i] !== '' && r.off[i] - median(a) > 12);
+  const verdict = crowded
+    ? 'Another sound between 17.5 and 20 kHz got in the way, so this result is not reliable. Try again when it has stopped.'
+    : reach < 0
+    ? 'The sweep did not come through. The speaker, the microphone or the volume setting could be the reason. Turn the volume up and unplug headphones, then try again.'
+    : `Heard clearly up to ${khz(17000 + (reach + 1) * 250)} kHz. ` + (good === 8 ? 'The whole 18–20 kHz beacon band works on this device.' : good ? 'Only part of the 18–20 kHz beacon band works on this device.' : 'The 18–20 kHz beacon band does not work well on this device.');
+  $('verdict').textContent = verdict;
+  $('bars').setAttribute('aria-label', verdict);
+}
+
+/* ---------- masking noise ---------- */
+const JAM_MINUTES = 10;
+const level = () => 10 ** (Math.min(-14, +$('vol').value) / 20);   // RMS, capped at −14 dBFS
+async function startJam() {
+  if (test) endTest(false);
+  await ready();
+  if (jammer) return;
+  if (ctx.sampleRate < 41000) return;
+  const data = bandNoise(262144, ctx.sampleRate, 18000, 20500);
+  const buf = ctx.createBuffer(1, data.length, ctx.sampleRate);
+  buf.copyToChannel(data, 0);
+  const src = new AudioBufferSourceNode(ctx, { buffer: buf, loop: true }), g = new GainNode(ctx, { gain: 0 });
+  g.gain.setValueAtTime(0, ctx.currentTime);
+  g.gain.linearRampToValueAtTime(level(), ctx.currentTime + 1.5);
+  src.connect(g).connect(ctx.destination);
+  src.start();
+  jammer = { src, g, until: Date.now() + JAM_MINUTES * 60000 };
+  jammer.timer = setInterval(jamClock, 1000);
+  audioSession(); jamClock(); buttons();
+}
+function jamClock() {
+  if (!jammer) return;
+  const left = Math.ceil((jammer.until - Date.now()) / 1000);
+  if (left <= 0) return stopJam();
+  $('jamstate').textContent = `Playing. Stops in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}.`;
+}
+function stopJam() {
+  if (!jammer) return;
+  const { src, g, timer } = jammer, t = ctx.currentTime;
+  jammer = null;
+  clearInterval(timer);
+  g.gain.cancelScheduledValues(t);
+  g.gain.setTargetAtTime(0, t, 0.06);
+  src.stop(t + 0.5);
+  src.onended = () => { g.disconnect(); if (mode === 'off' && !jammer) ctx.suspend(); };
+  $('jamstate').textContent = 'Stopped.';
+  audioSession(); buttons();
+}
+function showLevel() { $('volout').textContent = `${$('vol').value} dBFS`; }
+
+/* ---------- controls ---------- */
+function buttons() {
+  const on = mode === 'mic';
+  $('listen').textContent = on ? 'Stop listening' : 'Start listening';
+  $('listen').classList.toggle('main', !on);
+  $('listen').disabled = starting;
+  $('example').textContent = mode === 'example' ? 'Stop example' : 'Replay example';
+  $('example').disabled = starting || on;
+  $('test').disabled = starting || !!test;
+  $('test').textContent = test ? 'Testing' : 'Play test sweep';
+  $('jam').textContent = jammer ? 'Stop noise' : 'Start noise';
+  $('jam').classList.toggle('live', !!jammer);
+  $('jam').setAttribute('aria-pressed', String(!!jammer));
+  if (!on) $('micwrap').hidden = true;
+  const moon = (id, lit, text) => { $(id).classList.toggle('on', lit); $(id).lastElementChild.textContent = text; };
+  moon('moonin', on, on ? 'Mic on' : 'Mic off');
+  moon('moonout', !!(jammer || test), jammer || test ? 'Speaker on' : 'Speaker off');
+}
+$('listen').onclick = () => mode === 'mic' ? stopInput() : listen();
+$('example').onclick = () => mode === 'example' ? stopInput() : example();
+$('test').onclick = runTest;
+$('jam').onclick = () => jammer ? stopJam() : startJam();
+$('mic').onchange = () => listen($('mic').value);
+$('sens').onchange = () => { if (detector) detector.threshold = +$('sens').value; };
+$('vol').oninput = () => {
+  showLevel();
+  if (jammer) { jammer.g.gain.cancelScheduledValues(ctx.currentTime); jammer.g.gain.setTargetAtTime(level(), ctx.currentTime, 0.1); }
+};
+function clearLog() {
+  marks.length = 0; $('log').tBodies[0].replaceChildren();
+  $('log').hidden = $('clear').hidden = true; $('nolog').hidden = false;
+  if (detector) { detector.event = null; detector.recent = []; }
+}
+$('clear').onclick = () => { clearLog(); draw(); };
+showLevel(); buttons(); resize();
+new ResizeObserver(resize).observe($('poster'));
+example(matchMedia('(prefers-reduced-motion: reduce)').matches ? 1e4 : 100);   // open mid-scene, not on a blank sheet
+</script>
+</body>
+</html>
