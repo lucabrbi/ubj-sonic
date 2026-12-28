@@ -4,11 +4,11 @@ See the near-ultrasonic sound around you, live, from 15 to 24 kHz.
 
 **[Open the page](https://lucabrbi.github.io/ubj-sonic/)**
 
-![The live poster: a skyline of sound levels above a dune-shaped background](screenshots/poster.png)
+![The live poster: a skyline of sound levels above a dune-shaped background](https://cdn.jsdelivr.net/gh/lucabrbi/ubj-sonic@691e3270a5b2ba7ac986f90883cb6b3650daf31d/screenshots/poster.png)
 
 Some shops, adverts, ticketing systems and payment apps have used sound just above adult hearing to pass data between devices. This page draws that band from your microphone and lists any sustained signal it finds. Audio is analysed on your device and is never recorded or sent.
 
-![The last 13 seconds as a 3D field of bars](screenshots/side.png)
+![The last 13 seconds as a 3D field of bars](https://cdn.jsdelivr.net/gh/lucabrbi/ubj-sonic@691e3270a5b2ba7ac986f90883cb6b3650daf31d/screenshots/side.png)
 
 ## What it does
 
@@ -20,7 +20,7 @@ Everything in the picture is data. The towers are the spectrum, the dune is the 
 
 | Hopping tones, close up | On a phone |
 | --- | --- |
-| ![Five hopping tones between 18.0 and 19.6 kHz](screenshots/detail.png) | ![The page on a phone](screenshots/phone.png) |
+| ![Five hopping tones between 18.0 and 19.6 kHz](https://cdn.jsdelivr.net/gh/lucabrbi/ubj-sonic@691e3270a5b2ba7ac986f90883cb6b3650daf31d/screenshots/detail.png) | ![The page on a phone](https://cdn.jsdelivr.net/gh/lucabrbi/ubj-sonic@691e3270a5b2ba7ac986f90883cb6b3650daf31d/screenshots/phone.png) |
 
 The screenshots show the built-in simulated beacon, not a real recording.
 
